@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
-    "build": "tsc",
+    "build": "npx prisma generate && npx prisma db push",
     "start:prod": "node dist/server.js",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",

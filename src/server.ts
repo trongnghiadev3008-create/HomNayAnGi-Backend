@@ -1,11 +1,14 @@
 import app from './app';
 import { env } from './config/env';
 import { prisma } from './lib/prisma';
+import { ensureDatabaseSeeded } from './lib/autoSeed';
 
 async function bootstrap() {
   try {
     await prisma.$connect();
     console.log('✅ Đã kết nối cơ sở dữ liệu qua Prisma ORM.');
+
+    await ensureDatabaseSeeded();
 
     const server = app.listen(env.PORT, () => {
       console.log(`🚀 Server "Hôm Nay Ăn Gì?" đang chạy tại: http://localhost:${env.PORT}`);
