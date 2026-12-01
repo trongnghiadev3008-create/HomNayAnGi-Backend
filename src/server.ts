@@ -1,7 +1,8 @@
 import app from './app';
-import { env } from './config/env';
 import { prisma } from './lib/prisma';
 import { ensureDatabaseSeeded } from './lib/autoSeed';
+
+const PORT = Number(process.env.PORT) || 10000;
 
 async function bootstrap() {
   try {
@@ -10,9 +11,9 @@ async function bootstrap() {
 
     await ensureDatabaseSeeded();
 
-    const server = app.listen(env.PORT, () => {
-      console.log(`🚀 Server "Hôm Nay Ăn Gì?" đang chạy tại: http://localhost:${env.PORT}`);
-      console.log(`📚 Health check: http://localhost:${env.PORT}/api/health`);
+    const server = app.listen(PORT, '0.0.0.0', () => {
+      console.log(`🚀 Server "Hôm Nay Ăn Gì?" đang chạy tại: http://0.0.0.0:${PORT}`);
+      console.log(`📚 Health check: http://0.0.0.0:${PORT}/api/health`);
     });
 
     const shutdown = async (signal: string) => {
