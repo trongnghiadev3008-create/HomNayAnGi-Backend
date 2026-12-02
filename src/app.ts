@@ -52,9 +52,9 @@ const apiLimiter = rateLimit({
 
 app.use('/api', apiLimiter);
 
-// 4. Body Parsers
-app.use(express.json({ limit: '2mb' }));
-app.use(express.urlencoded({ extended: true }));
+// 4. Body Parsers (hỗ trợ payload lớn khi Web Admin Import file JSON 365 món)
+app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
 // 5. Health Check & Welcome Endpoint
 app.get('/', (_req, res) => {

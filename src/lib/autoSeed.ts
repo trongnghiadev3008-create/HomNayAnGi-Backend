@@ -30,6 +30,8 @@ interface RawFoodItem {
 
 function resolveFoodsJsonPath(): string {
   const candidates = [
+    path.resolve(__dirname, '../../foods_import_365.json'),
+    path.resolve(process.cwd(), 'foods_import_365.json'),
     path.resolve(__dirname, '../../prisma/foods_exact_365.json'),
     path.resolve(process.cwd(), 'prisma/foods_exact_365.json'),
     path.resolve(__dirname, '../../foods.json'),
@@ -99,35 +101,47 @@ export async function ensureDatabaseSeeded(): Promise<void> {
   }));
 
   const foodCount = await prisma.food.count();
-  if (foodCount > 0) {
-    const sampleChecks = await prisma.food.findMany({
-      where: { id: { in: ['food_001', 'food_005', 'food_006', 'food_009', 'food_010'] } },
-      select: { id: true, imageUrl: true },
-    });
-    const expectedById = new Map(mappedFoods.map((f) => [f.id, f.imageUrl]));
-    const allSamplesMatch =
-      foodCount >= mappedFoods.length &&
-      sampleChecks.length === 5 &&
-      sampleChecks.every((s) => s.imageUrl === expectedById.get(s.id));
-
-    if (allSamplesMatch) {
-      console.log(`📦 Database đã đồng bộ chuẩn ${foodCount} món ăn (1-1 exact images).`);
-      return;
-    }
-
-    console.log(
-      '🔄 [Auto-Seed] Phát hiện dữ liệu ảnh cũ chưa khớp bộ 365 món 1-1 mới, đang làm sạch bảng Food và nạp lại...'
-    );
-    await prisma.food.deleteMany({});
-  } else {
+  if (foodCount === 0) {
     console.log('🌱 [Auto-Seed] Database đang trống, bắt đầu tự động nạp 365 món ăn...');
+    await prisma.food.createMany({
+      data: mappedFoods,
+      skipDuplicates: true,
+    });
+    const finalCount = await prisma.food.count();
+    console.log(`🎉 [Auto-Seed] Đã nạp mới thành công ${finalCount} món ăn vào PostgreSQL!`);
+    return;
   }
 
-  await prisma.food.createMany({
-    data: mappedFoods,
-    skipDuplicates: true,
-  });
+  // Kiểm tra mốc phiên bản dữ liệu trên food_365 để chỉ đồng bộ 1 lần khi nâng cấp bộ seed,
+  // KHÔNG ghi đè các món ăn khác mà Admin đã chỉnh sửa thủ công qua PUT /api/foods/:id khi server khởi động lại!
+  const expectedSentinel = mappedFoods[mappedFoods.length - 1];
+  const currentSentinel = expectedSentinel
+    ? await prisma.food.findUnique({
+        where: { id: expectedSentinel.id },
+        select: { imageUrl: true },
+      })
+    : null;
+
+  if (foodCount >= mappedFoods.length && currentSentinel?.imageUrl === expectedSentinel?.imageUrl) {
+    console.log(`📦 Database đã đồng bộ chuẩn ${foodCount} món ăn (giữ nguyên chỉnh sửa của Admin).`);
+    return;
+  }
+
+  console.log('🔄 [Auto-Seed] Đang nâng cấp đồng bộ 365 món ăn từ foods_import_365.json vào PostgreSQL...');
+  const chunkSize = 50;
+  for (let i = 0; i < mappedFoods.length; i += chunkSize) {
+    const chunk = mappedFoods.slice(i, i + chunkSize);
+    await prisma.$transaction(
+      chunk.map((food) =>
+        prisma.food.upsert({
+          where: { id: food.id },
+          update: food,
+          create: food,
+        })
+      )
+    );
+  }
 
   const finalCount = await prisma.food.count();
-  console.log(`🎉 [Auto-Seed] Đã nạp mới thành công ${finalCount} món ăn (1-1 exact images) vào PostgreSQL!`);
+  console.log(`🎉 [Auto-Seed] Đã đồng bộ thành công ${finalCount} món ăn vào PostgreSQL!`);
 }

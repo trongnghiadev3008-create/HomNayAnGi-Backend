@@ -1,6 +1,7 @@
 import { Food } from '@prisma/client';
 
 export interface FormattedFood extends Food {
+  category: string;
   restaurant: {
     name: string;
     address: string;
@@ -35,9 +36,11 @@ export function normalizeMainGroup(raw?: string | null): string {
  * VÀ đính kèm thêm object `restaurant` lồng nhau để tương thích trực tiếp với model Gson trên Android.
  */
 export function formatFood(food: Food): FormattedFood {
+  const normalizedGroup = normalizeMainGroup(food.mainGroup);
   return {
     ...food,
-    mainGroup: normalizeMainGroup(food.mainGroup),
+    mainGroup: normalizedGroup,
+    category: normalizedGroup,
     restaurant: {
       name: food.restaurantName,
       address: food.restaurantAddress,

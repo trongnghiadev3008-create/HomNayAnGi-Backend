@@ -35,6 +35,8 @@ interface RawFoodItem {
 
 function resolveFoodsJsonPath(): string {
   const candidates = [
+    path.resolve(__dirname, '../foods_import_365.json'),
+    path.resolve(process.cwd(), 'foods_import_365.json'),
     path.resolve(__dirname, './foods_exact_365.json'),
     path.resolve(process.cwd(), 'prisma/foods_exact_365.json'),
     path.resolve(__dirname, '../foods.json'),
@@ -114,15 +116,23 @@ async function main() {
     lng: Number(item.lng ?? item.restaurant?.lng ?? 106.7009),
   }));
 
-  console.log('🗑️ Đang xóa toàn bộ dữ liệu cũ trong bảng Food...');
-  await prisma.food.deleteMany({});
-
-  await prisma.food.createMany({
-    data: mappedFoods,
-  });
+  console.log('🔄 Đang đồng bộ (upsert) toàn bộ 365 món ăn vào Database...');
+  const chunkSize = 50;
+  for (let i = 0; i < mappedFoods.length; i += chunkSize) {
+    const chunk = mappedFoods.slice(i, i + chunkSize);
+    await prisma.$transaction(
+      chunk.map((food) =>
+        prisma.food.upsert({
+          where: { id: food.id },
+          update: food,
+          create: food,
+        })
+      )
+    );
+  }
 
   const totalFoodsInDb = await prisma.food.count();
-  console.log(`🎉 Hoàn tất nạp mới ${mappedFoods.length} món ăn (1-1 exact image)! Tổng số món trong Database hiện tại: ${totalFoodsInDb}`);
+  console.log(`🎉 Hoàn tất nạp ${mappedFoods.length} món ăn! Tổng số món trong Database hiện tại: ${totalFoodsInDb}`);
 }
 
 main()
