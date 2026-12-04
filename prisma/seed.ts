@@ -35,10 +35,10 @@ interface RawFoodItem {
 
 function resolveFoodsJsonPath(): string {
   const candidates = [
-    path.resolve(__dirname, '../foods_import_365.json'),
-    path.resolve(process.cwd(), 'foods_import_365.json'),
     path.resolve(__dirname, './foods_exact_365.json'),
     path.resolve(process.cwd(), 'prisma/foods_exact_365.json'),
+    path.resolve(__dirname, '../foods_import_365.json'),
+    path.resolve(process.cwd(), 'foods_import_365.json'),
     path.resolve(__dirname, '../foods.json'),
     path.resolve(__dirname, './foods.json'),
     path.resolve(process.cwd(), 'foods.json'),
@@ -59,29 +59,35 @@ function resolveFoodsJsonPath(): string {
 async function main() {
   console.log('🌱 Bắt đầu khởi tạo dữ liệu (Seed Database)...');
 
-  // 1. Tạo tài khoản Admin mặc định
+  // 1. Đảm bảo tài khoản Admin mặc định tồn tại (không ghi đè nếu đã tồn tại)
   const adminEmail = (process.env.ADMIN_EMAIL || 'admin@homnayangi.vn').toLowerCase().trim();
   const adminPassword = process.env.ADMIN_PASSWORD || 'Admin@123';
-  const passwordHash = await bcrypt.hash(adminPassword, 10);
 
-  const adminUser = await prisma.user.upsert({
-    where: { email: adminEmail },
-    update: {
-      role: 'ADMIN',
-      passwordHash,
-      name: 'Quản Trị Viên Hôm Nay Ăn Gì',
-    },
-    create: {
-      email: adminEmail,
-      passwordHash,
-      name: 'Quản Trị Viên Hôm Nay Ăn Gì',
-      role: 'ADMIN',
-    },
-  });
+  const existingAdmin = await prisma.user.findUnique({ where: { email: adminEmail } });
+  if (!existingAdmin) {
+    const passwordHash = await bcrypt.hash(adminPassword, 10);
+    const adminUser = await prisma.user.create({
+      data: {
+        email: adminEmail,
+        passwordHash,
+        name: 'Quản Trị Viên Hôm Nay Ăn Gì',
+        role: 'ADMIN',
+      },
+    });
+    console.log(`✅ Đã khởi tạo tài khoản Admin: ${adminUser.email}`);
+  } else {
+    console.log(`✅ Tài khoản Admin đã tồn tại: ${existingAdmin.email}`);
+  }
 
-  console.log(`✅ Đã khởi tạo tài khoản Admin: ${adminUser.email} (Mật khẩu mặc định: ${adminPassword})`);
+  // 2. Chỉ nạp dữ liệu từ foods_exact_365.json khi bảng Food đang rỗng (count === 0)
+  const existingFoodCount = await prisma.food.count();
+  if (existingFoodCount > 0) {
+    console.log(
+      `📦 Bảng Food hiện đã có ${existingFoodCount} món ăn — bỏ qua seed để không ghi đè dữ liệu hiện hành trên Database.`
+    );
+    return;
+  }
 
-  // 2. Đọc file foods.json (365 món ăn) và nạp vào Database
   const foodsJsonPath = resolveFoodsJsonPath();
   const rawContent = fs.readFileSync(foodsJsonPath, 'utf-8');
   const rawFoods: RawFoodItem[] = JSON.parse(rawContent);
@@ -98,7 +104,6 @@ async function main() {
     return t;
   };
 
-  // Dùng transaction batch để seed nhanh & an toàn trên cả SQLite và PostgreSQL
   const mappedFoods = rawFoods.map((item, idx) => ({
     id: item.id || `food_${String(idx + 1).padStart(3, '0')}`,
     name: item.name,
@@ -116,23 +121,13 @@ async function main() {
     lng: Number(item.lng ?? item.restaurant?.lng ?? 106.7009),
   }));
 
-  console.log('🔄 Đang đồng bộ (upsert) toàn bộ 365 món ăn vào Database...');
-  const chunkSize = 50;
-  for (let i = 0; i < mappedFoods.length; i += chunkSize) {
-    const chunk = mappedFoods.slice(i, i + chunkSize);
-    await prisma.$transaction(
-      chunk.map((food) =>
-        prisma.food.upsert({
-          where: { id: food.id },
-          update: food,
-          create: food,
-        })
-      )
-    );
-  }
+  await prisma.food.createMany({
+    data: mappedFoods,
+    skipDuplicates: true,
+  });
 
   const totalFoodsInDb = await prisma.food.count();
-  console.log(`🎉 Hoàn tất nạp ${mappedFoods.length} món ăn! Tổng số món trong Database hiện tại: ${totalFoodsInDb}`);
+  console.log(`🎉 Hoàn tất nạp mới ${totalFoodsInDb} món ăn vào Database!`);
 }
 
 main()

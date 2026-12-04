@@ -1,6 +1,5 @@
 import app from './app';
-import { prisma } from './lib/prisma';
-import { ensureDatabaseSeeded } from './lib/autoSeed';
+import { prisma, autoSeed } from './lib/prisma';
 
 const PORT = Number(process.env.PORT) || 10000;
 
@@ -9,7 +8,7 @@ async function bootstrap() {
     await prisma.$connect();
     console.log('✅ Đã kết nối cơ sở dữ liệu qua Prisma ORM.');
 
-    await ensureDatabaseSeeded();
+    await autoSeed();
 
     const server = app.listen(PORT, '0.0.0.0', () => {
       console.log(`🚀 Server "Hôm Nay Ăn Gì?" đang chạy tại: http://0.0.0.0:${PORT}`);
