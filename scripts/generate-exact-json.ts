@@ -385,14 +385,45 @@ async function upsertToPostgresIfConfigured(foods: ExportFoodItem[]): Promise<vo
   const dbUrl = process.env.DATABASE_URL || '';
   if (!dbUrl.startsWith('postgres://') && !dbUrl.startsWith('postgresql://')) {
     console.log(
-      `ℹ️ DATABASE_URL trong .env hiện là "${dbUrl}". Đã đồng bộ sẵn dữ liệu vào foods_import_365.json, prisma/seed.ts và autoSeed.ts để cập nhật lên Neon PostgreSQL.`
+      `ℹ️ DATABASE_URL trong .env hiện là "${dbUrl}". Đã lưu dữ liệu vào foods_import_365.json và prisma/foods_exact_365.json (autoSeed chỉ nạp khi bảng Food rỗng).`
     );
     return;
   }
 
+  const forceOverwrite = process.argv.includes('--force-db-overwrite');
   const prisma = new PrismaClient();
   try {
-    console.log('🔄 Đang upsert toàn bộ 365 món từ foods_import_365.json vào PostgreSQL...');
+    const existingCount = await prisma.food.count();
+    if (existingCount > 0 && !forceOverwrite) {
+      console.log(
+        `📦 Bảng Food trên PostgreSQL hiện đã có ${existingCount} món ăn — bỏ qua tự động upsert để bảo toàn chỉnh sửa của Admin (truyền --force-db-overwrite nếu muốn ghi đè).`
+      );
+      return;
+    }
+
+    if (existingCount === 0) {
+      const payload = foods.map((item) => ({
+        id: item.id,
+        name: item.name,
+        price: item.price,
+        mainGroup: item.mainGroup,
+        subCategory: item.subCategory,
+        rarity: item.rarity,
+        isVegetarian: item.isVegetarian,
+        rating: item.rating,
+        imageUrl: item.imageUrl,
+        description: item.description,
+        restaurantName: item.restaurantName,
+        restaurantAddress: item.restaurantAddress,
+        lat: item.lat,
+        lng: item.lng,
+      }));
+      await prisma.food.createMany({ data: payload, skipDuplicates: true });
+      console.log(`🎉 Đã nạp mới thành công ${await prisma.food.count()} món ăn vào PostgreSQL!`);
+      return;
+    }
+
+    console.log('🔄 Đang upsert toàn bộ 365 món từ foods_import_365.json vào PostgreSQL (--force-db-overwrite)...');
     const chunkSize = 50;
     for (let i = 0; i < foods.length; i += chunkSize) {
       const chunk = foods.slice(i, i + chunkSize);

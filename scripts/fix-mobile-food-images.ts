@@ -679,17 +679,28 @@ async function syncToPostgresIfConfigured(foods: FoodItem[]): Promise<void> {
   const dbUrl = process.env.DATABASE_URL || '';
   if (!dbUrl.startsWith('postgres://') && !dbUrl.startsWith('postgresql://')) {
     console.log(
-      `ℹ️ DATABASE_URL trong .env hiện là "${dbUrl}". Khi push lên origin main, autoSeed.ts trên Render sẽ tự động xóa bộ ảnh Wikimedia cũ và nạp 365 ảnh Mobile-verified mới vào Neon PostgreSQL.`
+      `ℹ️ DATABASE_URL trong .env hiện là "${dbUrl}". Đã lưu 365 ảnh Mobile-verified vào prisma/foods_exact_365.json (autoSeed chỉ nạp khi bảng Food rỗng).`
     );
     return;
   }
 
+  const forceOverwrite = process.argv.includes('--force-db-overwrite');
   const prisma = new PrismaClient();
   try {
-    console.log('🗑️ Đang xóa dữ liệu cũ trong bảng Food trên PostgreSQL...');
-    await prisma.food.deleteMany({});
+    const existingCount = await prisma.food.count();
+    if (existingCount > 0 && !forceOverwrite) {
+      console.log(
+        `📦 Bảng Food trên PostgreSQL hiện đã có ${existingCount} món ăn — bỏ qua ghi đè (truyền --force-db-overwrite nếu thực sự muốn nạp lại từ đầu).`
+      );
+      return;
+    }
+
+    if (existingCount > 0 && forceOverwrite) {
+      console.log('🗑️ Đang xóa dữ liệu cũ trong bảng Food trên PostgreSQL (--force-db-overwrite)...');
+      await prisma.food.deleteMany({});
+    }
     const payload = foods.map(({ restaurant: _r, ...rest }) => rest);
-    await prisma.food.createMany({ data: payload });
+    await prisma.food.createMany({ data: payload, skipDuplicates: true });
     console.log(`🎉 Đã nạp thành công ${await prisma.food.count()} món ăn vào PostgreSQL!`);
   } finally {
     await prisma.$disconnect();
